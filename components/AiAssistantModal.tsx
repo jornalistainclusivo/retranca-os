@@ -24,6 +24,8 @@ interface AiAssistantModalProps {
   provider?: ProviderType;
 }
 
+const MAX_AI_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
 export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   isOpen,
   onClose,
@@ -43,7 +45,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [contextNotices, setContextNotices] = useState<{ notice_code: string, message: string, omitted?: string[] }[]>([]);
   const [copied, setCopied] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { selectedModel } = useAiRuntime();
 
   // Streaming result stored in a ref to avoid re-renders per token,
@@ -82,34 +86,59 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       sessionRef.current?.dispose();
       cleanupListeners();
       aiJobActiveRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
     };
   }, [isOpen, cleanupListeners]);
 
   useEffect(() => {
-    if (!isOpen) setGenState('IDLE');
+    if (!isOpen) {
+      setGenState('IDLE');
+      setValidationError(null);
+    }
   }, [isOpen]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setValidationError(null);
+    if (file.size > MAX_AI_ATTACHMENT_BYTES) {
+      setValidationError('O arquivo excede o limite de 5 MiB. Escolha um arquivo menor.');
+      setFileName(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     setFileName(file.name);
 
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        const base64String = (reader.result as string).split(',')[1];
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        const base64String = result.split(',')[1] ?? null;
         setImageBase64(base64String);
         setImageMimeType(file.type);
       };
+      reader.onerror = () => {
+        setValidationError('Não foi possível ler o arquivo de imagem selecionado.');
+        setFileName(null);
+      };
       reader.readAsDataURL(file);
     } else if (file.type === 'text/plain' || file.name.endsWith('.md') || file.name.endsWith('.csv') || file.type === 'application/json') {
-      const text = await file.text();
-      setPrompt((prev) => prev + (prev ? '\n\n' : '') + text);
-      setImageBase64(null);
-      setImageMimeType(null);
+      try {
+        const text = await file.text();
+        setPrompt((prev) => prev + (prev ? '\n\n' : '') + text);
+        setImageBase64(null);
+        setImageMimeType(null);
+      } catch {
+        setValidationError('Não foi possível ler o arquivo de texto selecionado.');
+        setFileName(null);
+      }
     } else {
-      alert('Formato de arquivo não suportado. Por favor, envie imagens, TXT, MD, CSV ou JSON.');
+      setValidationError('Formato de arquivo não suportado. Envie imagens, TXT, MD, CSV ou JSON.');
       setFileName(null);
     }
 
@@ -125,15 +154,16 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     if (aiJobActiveRef.current) return;
     if (genState === 'QUEUED' || genState === 'LOADING_MODEL' || genState === 'GENERATING' || genState === 'CANCELLING') return;
 
-    if (!prompt.trim() && action !== 'generate_alt_text') return; // permit prompt to be empty if it's alt text with visual desc. Wait, prompt is required generally? We'll just enforce below.
+    setValidationError(null);
+    if (!prompt.trim() && action !== 'generate_alt_text') return;
 
     if (action === 'generate_seo' && !keyword.trim()) {
-      alert('Otimização SEO requer uma palavra-chave explícita.');
+      setValidationError('Otimização SEO requer uma palavra-chave explícita.');
       return;
     }
 
     if (action === 'generate_alt_text' && !visualDescription.trim()) {
-      alert('Alt Text WCAG requer uma descrição visual detalhada (Provedores locais na Fase 6.3 não suportam visão direta).');
+      setValidationError('Alt Text WCAG requer uma descrição visual detalhada (os provedores locais atuais operam apenas com texto).');
       return;
     }
 
@@ -264,11 +294,17 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   };
 
   const handleCopy = () => {
-    if (displayResult) {
-      navigator.clipboard.writeText(displayResult);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!displayResult || !navigator.clipboard) return;
+    navigator.clipboard
+      .writeText(displayResult)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {
+        setValidationError('Não foi possível copiar para a área de transferência.');
+      });
   };
 
   const isLoading = genState === 'QUEUED' || genState === 'LOADING_MODEL' || genState === 'GENERATING' || genState === 'CANCELLING';
@@ -363,7 +399,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             <button
               type="button"
               onClick={() => setAction('validate_inclusivity')}
-              className={`p-2.5 rounded-lg border text-xs font-semibold flex flex-col items-center gap-1 transition-all text-center leading-tight ${
+              className={`p-2.5 rounded-lg border text-xs font-semibold flex flex-col items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-all text-center leading-tight ${
                 action === 'validate_inclusivity'
                   ? 'bg-blue-50 dark:bg-blue-950/80 border-blue-400 text-blue-800 dark:text-blue-300'
                   : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
@@ -397,7 +433,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             {action === 'generate_alt_text' && (
               <div className="flex flex-col gap-1">
                 <label htmlFor={`${fieldId}-visual`} className="block text-[10px] font-bold uppercase tracking-widest text-slate-700 dark:text-slate-300">
-                  Descrição Visual (Obrigatório para Fase 6.3) *
+                  Descrição Visual *
                 </label>
                 <textarea
                   id={`${fieldId}-visual`}
@@ -408,8 +444,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   className="w-full min-h-[60px] px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium resize-y"
                   disabled={isLoading}
                 />
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium mt-1">
-                  Nota: Upload de imagens é suportado no frontend, mas provedores locais na Fase 6.3 operam apenas com texto.
+                <p className="text-[10px] text-amber-700 dark:text-amber-400 font-medium mt-1">
+                  Nota: O anexo de imagem serve como referência local; os provedores de IA locais atuais operam apenas com texto.
                 </p>
               </div>
             )}
@@ -445,12 +481,13 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   <span className="truncate max-w-[200px]">{fileName}</span>
                   <button
                     type="button"
+                    aria-label="Remover arquivo anexado"
                     onClick={() => {
                       setFileName(null);
                       setImageBase64(null);
                       setImageMimeType(null);
                     }}
-                    className="p-0.5 hover:bg-blue-200 dark:hover:bg-blue-800 rounded transition-colors"
+                    className="p-0.5 hover:bg-blue-200 dark:hover:bg-blue-800 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -504,6 +541,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           <p role="status" aria-live="polite" className="text-xs text-slate-600 dark:text-slate-300">
             {genState === 'CANCELLING' ? 'Cancelando geração...' : genState === 'CANCELLED' ? 'Geração cancelada.' : genState === 'COMPLETED' ? 'Geração concluída.' : ''}
           </p>
+          {validationError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{validationError}</p>}
           {cancelError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{cancelError}</p>}
 
           {contextNotices.map((notice, i) => (
@@ -536,7 +574,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           {displayResult && (
             <div
               className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2 relative"
-              aria-live="polite"
+              aria-live={isLoading ? 'off' : 'polite'}
               aria-atomic="false"
               role="log"
               aria-label="Resultado da IA Local"
@@ -548,8 +586,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   {genState === 'CANCELLED' && <span className="ml-1 text-amber-500">(Cancelado)</span>}
                 </span>
                 <button
+                  type="button"
                   onClick={handleCopy}
-                  className="p-1 rounded text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 text-[10px]"
+                  className="p-1 rounded text-slate-500 hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 flex items-center gap-1 text-[10px]"
                 >
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? 'Copiado!' : 'Copiar'}</span>

@@ -2,21 +2,12 @@
 
 import React, { useState } from 'react';
 import { Article, WorkflowStage } from '@/types/editorial';
-import { 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  Search, 
-  ChevronRight, 
-  Edit3, 
-  Filter, 
-  ArrowUpDown 
-} from 'lucide-react';
+import { Edit3, ArrowUpDown } from 'lucide-react';
 
 interface ListViewProps {
   articles: Article[];
   workflowStages: WorkflowStage[];
-  searchTerm: string;
+  searchTerm?: string;
   onSelectArticle: (article: Article) => void;
   onUpdateStage: (id: string, stageId: string) => void;
 }
@@ -24,7 +15,6 @@ interface ListViewProps {
 export const ListView: React.FC<ListViewProps> = ({
   articles,
   workflowStages,
-  searchTerm,
   onSelectArticle,
   onUpdateStage,
 }) => {
@@ -145,6 +135,7 @@ export const ListView: React.FC<ListViewProps> = ({
                     className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group cursor-pointer focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-500"
                     onClick={() => onSelectArticle(art)}
                     onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         onSelectArticle(art);
@@ -202,11 +193,12 @@ export const ListView: React.FC<ListViewProps> = ({
 
                     <td className="py-3 px-3 text-right">
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelectArticle(art);
                         }}
-                        className="px-2.5 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors flex items-center gap-1 ml-auto"
+                        className="px-2.5 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors flex items-center gap-1 ml-auto"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Abrir</span>

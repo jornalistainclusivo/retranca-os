@@ -3,16 +3,15 @@
 import React from 'react';
 import { Article, WorkflowStage, CategoryEntity } from '@/types/editorial';
 import { localDateKey, unresolvedArticles } from '@/lib/utils/editorialOverview';
-import { 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  CheckSquare, 
-  ChevronRight, 
-  ChevronLeft,
-  Sparkles,
-  MoreHorizontal
+import {
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  ChevronRight,
 } from 'lucide-react';
+
+const escapeRegExp = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 interface KanbanBoardProps {
   categories?: CategoryEntity[];
@@ -81,7 +80,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     if (art.publishDate === todayStr) {
       return (
         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 flex items-center gap-1 font-mono">
-          <Clock className="w-3 h-3 text-blue-600 animate-pulse" /> Hoje ({art.publishDate.slice(8, 10)}/{art.publishDate.slice(5, 7)})
+          <Clock className="w-3 h-3 text-blue-600 animate-pulse motion-reduce:animate-none" /> Hoje ({art.publishDate.slice(8, 10)}/{art.publishDate.slice(5, 7)})
         </span>
       );
     }
@@ -94,12 +93,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
   // Helper to highlight matching search term
   const renderTitle = (title: string) => {
-    if (!searchTerm.trim()) return title;
-    const parts = title.split(new RegExp(`(${searchTerm})`, 'gi'));
+    const trimmed = searchTerm.trim();
+    if (!trimmed) return title;
+    const parts = title.split(new RegExp(`(${escapeRegExp(trimmed)})`, 'gi'));
     return (
       <>
         {parts.map((part, i) =>
-          part.toLowerCase() === searchTerm.toLowerCase() ? (
+          part.toLowerCase() === trimmed.toLowerCase() ? (
             <mark key={i} className="bg-yellow-200 dark:bg-amber-900/80 text-slate-900 dark:text-white px-0.5 rounded">
               {part}
             </mark>
@@ -188,11 +188,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             return (
                               <button
                                 key={sc.id}
+                                type="button"
+                                aria-label={`Mover pauta para ${sc.displayName}`}
+                                aria-pressed={isSelected}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onUpdateArticleStage(art.id, sc.id);
                                 }}
-                                className={`flex items-center gap-0.5 px-1 py-0.5 rounded transition-all shrink-0 ${
+                                className={`flex items-center gap-0.5 px-1 py-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-all shrink-0 ${
                                   isSelected
                                     ? 'font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 shadow-2xs'
                                     : 'hover:text-slate-700 dark:hover:text-slate-300 opacity-60'
@@ -258,8 +261,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       {/* Card Footer Action */}
                       <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
                         <button
+                          type="button"
                           onClick={() => onSelectArticle(art)}
-                          className="font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                          className="font-semibold text-blue-600 dark:text-blue-400 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 flex items-center gap-1"
                         >
                           <span>Abrir no CMS</span>
                           <ChevronRight className="w-3 h-3" />
