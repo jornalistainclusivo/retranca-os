@@ -78,3 +78,26 @@ fn test_ai_002_recommendation_status_cannot_bypass_native_evidence() {
         }
     }
 }
+
+#[test]
+fn test_custom_and_renamed_category_tags_deserialize_for_ai_actions() {
+    for category in ["Ciência", "Política Pública", "Cultura & Arte"] {
+        let req: AiOrchestrationRequest = serde_json::from_value(json!({
+            "job_id": "custom-category-ai",
+            "action": "editorial_review",
+            "provider": "OLLAMA",
+            "model": "synthetic-fixture:latest",
+            "context": {
+                "articleId": "custom-cat-article",
+                "editorialStatus": "revisao",
+                "categoryTag": category,
+                "metadata": { "title": "Pauta", "objective": "Informar" },
+                "links": {},
+                "checklistsState": { "total": 0, "completed": 0, "pendingItems": [] },
+                "content": { "source": "pasted", "text": "Texto completo para revisão." }
+            }
+        }))
+        .unwrap_or_else(|e| panic!("Custom category '{category}' must deserialize: {e}"));
+        assert!(validate_prerequisites(&req).is_ok());
+    }
+}

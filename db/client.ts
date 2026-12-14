@@ -3,10 +3,12 @@ import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import { runPhase64Migration } from './migrations/phase64Migrate';
 import { invoke } from '@tauri-apps/api/core';
 
-let dbInstance: any = null;
-let dbInitialization: Promise<any> | null = null;
+type SqliteDrizzleDb = ReturnType<typeof drizzle>;
 
-const initializeDb = async () => {
+let dbInstance: SqliteDrizzleDb | null = null;
+let dbInitialization: Promise<SqliteDrizzleDb> | null = null;
+
+const initializeDb = async (): Promise<SqliteDrizzleDb> => {
   
   // Inicialização assíncrona do plugin nativo Tauri
   const sqlite = await Database.get('sqlite:retranca.db');
@@ -51,13 +53,13 @@ const initializeDb = async () => {
         await sqlite.execute(sql, params);
         return { rows: [] };
       } else {
-        const result: any[] = await sqlite.select(sql, params);
+        const result: Record<string, unknown>[] = await sqlite.select(sql, params);
         // O Tauri sqlite.select retorna um array de objetos.
         // O Drizzle sqlite-proxy SEMPRE espera um array de arrays para consultas de leitura.
         const mappedRows = result.map(row => Object.values(row));
         return { rows: mappedRows };
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('SQL Execution Error:', e);
       throw e;
     }
@@ -66,7 +68,7 @@ const initializeDb = async () => {
   return dbInstance;
 };
 
-export const getDb = async () => {
+export const getDb = async (): Promise<SqliteDrizzleDb> => {
   if (dbInstance) return dbInstance;
   if (!dbInitialization) {
     dbInitialization = initializeDb().catch(error => {

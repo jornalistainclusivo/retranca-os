@@ -1,6 +1,7 @@
 pub mod ai_supervisor;
 pub mod article_content;
 pub mod article_import;
+pub mod article_store;
 pub mod local_ai_readiness;
 pub mod models;
 pub mod ollama_gateway;
@@ -43,6 +44,8 @@ pub fn run() {
             local_ai_readiness::get_local_ai_readiness,
             article_content::migrate_article_content,
             article_import::import_articles,
+            article_store::save_article_atomic,
+            article_store::delete_article_atomic,
             orchestrator::start_orchestrated_inference,
             phase64::get_workflow_stages,
             phase64::get_categories,
