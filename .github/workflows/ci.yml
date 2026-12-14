@@ -33,11 +33,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Typecheck
+        run: npx --no-install tsc --noEmit --incremental false
+
       - name: Run lint
         run: npm run lint
 
       - name: Run tests
         run: npm test
+
+      - name: Verify security enforcement
+        run: node scripts/security-enforcement-test.mjs
+
+      - name: Verify packaged pilot contract
+        run: node scripts/packaging/build-local-pilot.mjs --check
 
       - name: Build frontend
         run: npm run build
