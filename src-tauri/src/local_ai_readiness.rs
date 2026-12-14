@@ -168,7 +168,10 @@ fn remote(model: &Option<String>, host: &Option<String>) -> bool {
     model.as_ref().is_some_and(|s| !s.is_empty()) || host.as_ref().is_some_and(|s| !s.is_empty())
 }
 
-async fn bounded_json<T: DeserializeOwned>(mut response: Response, max: usize) -> Result<T, ()> {
+pub(crate) async fn bounded_json<T: DeserializeOwned>(
+    mut response: Response,
+    max: usize,
+) -> Result<T, ()> {
     if !response.status().is_success()
         || response
             .content_length()
