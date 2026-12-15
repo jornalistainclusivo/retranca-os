@@ -19,6 +19,7 @@ import {
 import { validateStageA11y, validateCategoryA11y } from "@/lib/utils/workflowValidation";
 import { SEMANTIC_LABELS } from "@/lib/utils/workflowPresentation";
 import { Plus, Edit2, Trash2, Check, X, ArrowUp, ArrowDown } from "lucide-react";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 interface WorkflowEditorProps {
   workflowStages: WorkflowStage[];
@@ -78,6 +79,7 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
   const [editingTemplate, setEditingTemplate] = useState<string | null>(null);
   const [editTemplateName, setEditTemplateName] = useState("");
   const [editTemplateItems, setEditTemplateItems] = useState<{label: string}[]>([]);
+  const [pendingDeleteTemplateId, setPendingDeleteTemplateId] = useState<string | null>(null);
 
   const loadTemplates = useCallback(async () => {
     try {
@@ -224,15 +226,20 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
     } catch (e) { notify("Erro ao atualizar template.", true); console.error(e); }
   };
 
-  const handleDeleteTemplate = async (id: string) => {
-    if (confirm("Excluir template? (Isso não afeta pautas existentes)")) {
-      try {
-        await deleteChecklistTemplate(id);
-        await loadTemplates();
-        tabRef.current?.focus();
-        notify("Template excluído. Checklists das pautas preservados.");
-      } catch (e) { notify("Erro ao excluir template.", true); console.error(e); }
-    }
+  const handleDeleteTemplate = (id: string) => {
+    setPendingDeleteTemplateId(id);
+  };
+
+  const confirmDeleteTemplate = async () => {
+    if (!pendingDeleteTemplateId) return;
+    const id = pendingDeleteTemplateId;
+    setPendingDeleteTemplateId(null);
+    try {
+      await deleteChecklistTemplate(id);
+      await loadTemplates();
+      tabRef.current?.focus();
+      notify("Template excluído. Checklists das pautas preservados.");
+    } catch (e) { notify("Erro ao excluir template.", true); console.error(e); }
   };
 
   const moveTemplateItem = (index: number, direction: 'up' | 'down') => {
@@ -300,7 +307,7 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
     <div ref={containerRef} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-full max-h-[85vh] overflow-hidden [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-blue-600">
       <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Configurações Editoriais</h1>
+          <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100">Configurações Editoriais</h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Personalize fluxos de trabalho, categorias e checklists editoriais.
           </p>
@@ -309,7 +316,7 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
 
       <div className="flex border-b border-slate-200 dark:border-slate-800 px-6 mt-2" role="tablist">
         {tabs.map((tab, index) => (
-          <button key={tab} ref={activeTab === tab ? tabRef : undefined} role="tab" id={`${panelId}-tab-${tab}`} aria-controls={`${panelId}-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} onKeyDown={handleTabKeyDown} onClick={() => setActiveTab(tab)} className={`px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === tab ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400" : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}>
+          <button type="button" key={tab} ref={activeTab === tab ? tabRef : undefined} role="tab" id={`${panelId}-tab-${tab}`} aria-controls={`${panelId}-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} onKeyDown={handleTabKeyDown} onClick={() => setActiveTab(tab)} className={`px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === tab ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400" : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}>
             {["Etapas do Fluxo", "Categorias", "Templates de Checklist"][index]}
           </button>
         ))}
@@ -331,8 +338,8 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                         <option value="">Sem classificação</option>
                         {Object.entries(SEMANTIC_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </select>
-                      <button onClick={handleUpdateStage} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" aria-label="Salvar">Salvar</button>
-                      <button onClick={() => setEditingStage(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold" aria-label="Cancelar">Cancelar</button>
+                      <button type="button" onClick={handleUpdateStage} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" aria-label="Salvar">Salvar</button>
+                      <button type="button" onClick={() => setEditingStage(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold" aria-label="Cancelar">Cancelar</button>
                     </div>
                   ) : deletingStage === stage.id ? (
                     <div className="flex flex-wrap gap-2 items-center">
@@ -346,15 +353,15 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                           <option key={s.id} value={s.id}>{s.displayName}</option>
                         ))}
                       </select>
-                      <button onClick={confirmDeleteStage} disabled={!reassignStageTarget} className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Confirmar Exclusão</button>
-                      <button onClick={() => setDeletingStage(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
+                      <button type="button" onClick={confirmDeleteStage} disabled={!reassignStageTarget} className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Confirmar Exclusão</button>
+                      <button type="button" onClick={() => setDeletingStage(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
                     </div>
                   ) : (
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-4">
                         <div className="flex flex-col gap-1">
-                          <button disabled={i === 0} onClick={() => handleMoveStage(i, 'up')} aria-label={`Mover etapa ${stage.displayName} para cima`} className="text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:hover:text-slate-400 p-1"><ArrowUp className="w-4 h-4" /></button>
-                          <button disabled={i === activeStages.length - 1} onClick={() => handleMoveStage(i, 'down')} aria-label={`Mover etapa ${stage.displayName} para baixo`} className="text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:hover:text-slate-400 p-1"><ArrowDown className="w-4 h-4" /></button>
+                          <button type="button" disabled={i === 0} onClick={() => handleMoveStage(i, 'up')} aria-label={`Mover etapa ${stage.displayName} para cima`} className="text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:hover:text-slate-400 p-1"><ArrowUp className="w-4 h-4" /></button>
+                          <button type="button" disabled={i === activeStages.length - 1} onClick={() => handleMoveStage(i, 'down')} aria-label={`Mover etapa ${stage.displayName} para baixo`} className="text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:hover:text-slate-400 p-1"><ArrowDown className="w-4 h-4" /></button>
                         </div>
                         <div>
                           <h3 className="font-semibold text-slate-900 dark:text-slate-100">{stage.displayName}</h3>
@@ -365,8 +372,8 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                         </div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => { rememberFocus(); setEditingStage(stage.id); setEditStageName(stage.displayName); setEditStageClass(stage.semanticClassification || ""); }} aria-label={`Editar etapa ${stage.displayName}`} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg disabled:opacity-50"><Edit2 className="w-4 h-4" /></button>
-                        <button onClick={() => { rememberFocus(); setDeletingStage(stage.id); }} disabled={activeStages.length <= 1} aria-label={`Excluir etapa ${stage.displayName}`} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50"><Trash2 className="w-4 h-4" /></button>
+                        <button type="button" onClick={() => { rememberFocus(); setEditingStage(stage.id); setEditStageName(stage.displayName); setEditStageClass(stage.semanticClassification || ""); }} aria-label={`Editar etapa ${stage.displayName}`} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg disabled:opacity-50"><Edit2 className="w-4 h-4" /></button>
+                        <button type="button" onClick={() => { rememberFocus(); setDeletingStage(stage.id); }} disabled={activeStages.length <= 1} aria-label={`Excluir etapa ${stage.displayName}`} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50"><Trash2 className="w-4 h-4" /></button>
                       </div>
                     </div>
                   )}
@@ -399,8 +406,8 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                   {editingCategory === cat.id ? (
                     <div className="flex gap-2 items-center">
                       <input ref={focusRef} type="text" value={editCategoryName} onChange={e => setEditCategoryName(e.target.value)} className="flex-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg px-3 py-2 outline-none text-sm" aria-label="Nome da categoria" />
-                      <button onClick={handleUpdateCategory} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold">Salvar</button>
-                      <button onClick={() => setEditingCategory(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
+                      <button type="button" onClick={handleUpdateCategory} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold">Salvar</button>
+                      <button type="button" onClick={() => setEditingCategory(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
                     </div>
                   ) : deletingCategory === cat.id ? (
                     <div className="flex gap-2 items-center">
@@ -411,8 +418,8 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                           <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
                       </select>
-                      <button onClick={confirmDeleteCategory} disabled={!reassignCategoryTarget} className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Confirmar Exclusão</button>
-                      <button onClick={() => setDeletingCategory(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
+                      <button type="button" onClick={confirmDeleteCategory} disabled={!reassignCategoryTarget} className="bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Confirmar Exclusão</button>
+                      <button type="button" onClick={() => setDeletingCategory(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
                     </div>
                   ) : (
                     <div className="flex items-center justify-between">
@@ -422,8 +429,8 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                       </div>
                       {(
                         <div className="flex gap-2">
-                          <button onClick={() => { rememberFocus(); setEditingCategory(cat.id); setEditCategoryName(cat.name); }} aria-label={`Editar categoria ${cat.name}`} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg disabled:opacity-50"><Edit2 className="w-4 h-4" /></button>
-                          <button disabled={activeCategories.length <= 1} onClick={() => { rememberFocus(); setDeletingCategory(cat.id); }} aria-label={`Excluir categoria ${cat.name}`} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50"><Trash2 className="w-4 h-4" /></button>
+                          <button type="button" onClick={() => { rememberFocus(); setEditingCategory(cat.id); setEditCategoryName(cat.name); }} aria-label={`Editar categoria ${cat.name}`} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg disabled:opacity-50"><Edit2 className="w-4 h-4" /></button>
+                          <button type="button" disabled={activeCategories.length <= 1} onClick={() => { rememberFocus(); setDeletingCategory(cat.id); }} aria-label={`Excluir categoria ${cat.name}`} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50"><Trash2 className="w-4 h-4" /></button>
                         </div>
                       )}
                     </div>
@@ -447,7 +454,7 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
         {activeTab === "templates" && (
           <div className="max-w-3xl space-y-8">
             {isLoading ? (
-              <div className="animate-pulse flex space-x-4"><div className="flex-1 space-y-4 py-1"><div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-3/4"></div><div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-1/2"></div></div></div>
+              <div role="status" className="animate-pulse motion-reduce:animate-none flex space-x-4"><span className="sr-only">Carregando templates...</span><div className="flex-1 space-y-4 py-1"><div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-3/4"></div><div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-1/2"></div></div></div>
             ) : (
               <div className="grid gap-4">
                 {templates.map(tpl => (
@@ -469,8 +476,8 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                         </div>
                         <button type="button" onClick={() => setEditTemplateItems([...editTemplateItems, {label:""}])} className="text-sm font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 flex items-center gap-1"><Plus className="w-4 h-4" />Adicionar item</button>
                         <div className="flex gap-2 mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
-                          <button onClick={handleUpdateTemplate} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">Salvar Alterações</button>
-                          <button onClick={() => setEditingTemplate(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white hover:bg-slate-300 dark:hover:bg-slate-700 px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
+                          <button type="button" onClick={handleUpdateTemplate} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">Salvar Alterações</button>
+                          <button type="button" onClick={() => setEditingTemplate(null)} className="bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white hover:bg-slate-300 dark:hover:bg-slate-700 px-4 py-2 rounded-lg text-sm font-semibold">Cancelar</button>
                         </div>
                       </div>
                     ) : (
@@ -479,10 +486,10 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
                           <h3 className="font-bold text-slate-900 dark:text-slate-100">{tpl.name}</h3>
                           <div className="flex gap-2">
                             {currentArticleId && (
-                              <button onClick={() => applyTemplate(tpl.id)} className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-900/50 px-3 py-1 rounded-lg text-sm font-semibold transition-colors" aria-label={`Aplicar template ${tpl.name}`}>Aplicar no Artigo</button>
+                              <button type="button" onClick={() => applyTemplate(tpl.id)} className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-900/50 px-3 py-1 rounded-lg text-sm font-semibold transition-colors" aria-label={`Aplicar template ${tpl.name}`}>Aplicar no Artigo</button>
                             )}
-                            <button onClick={() => { rememberFocus(); setEditingTemplate(tpl.id); setEditTemplateName(tpl.name); setEditTemplateItems(tpl.items.map(item => ({ ...item }))); }} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg disabled:opacity-50" aria-label={`Editar template ${tpl.name}`}><Edit2 className="w-4 h-4" /></button>
-                            <button onClick={() => handleDeleteTemplate(tpl.id)} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50" aria-label={`Excluir template ${tpl.name}`}><Trash2 className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => { rememberFocus(); setEditingTemplate(tpl.id); setEditTemplateName(tpl.name); setEditTemplateItems(tpl.items.map(item => ({ ...item }))); }} className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg disabled:opacity-50" aria-label={`Editar template ${tpl.name}`}><Edit2 className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => handleDeleteTemplate(tpl.id)} className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50" aria-label={`Excluir template ${tpl.name}`}><Trash2 className="w-4 h-4" /></button>
                           </div>
                         </div>
                         <ul className="space-y-2">
@@ -529,6 +536,15 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
           </div>
         )}
       </div>
+      <ConfirmDialog
+        isOpen={pendingDeleteTemplateId !== null}
+        title="Excluir template"
+        message="Excluir este template? Os checklists já adicionados às pautas existentes serão preservados."
+        confirmLabel="Excluir template"
+        destructive
+        onConfirm={() => { void confirmDeleteTemplate(); }}
+        onCancel={() => setPendingDeleteTemplateId(null)}
+      />
     </div>
   );
 };

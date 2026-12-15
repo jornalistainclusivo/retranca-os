@@ -4,6 +4,8 @@ import React, { useRef, useState } from 'react';
 import { Article, WorkflowStage } from '@/types/editorial';
 import { exportArticlesJSON, resetToSeedData } from '@/lib/storage';
 import { importArticleFile, articleImportErrorMessage } from '@/lib/api/articleImport';
+import { isTauriRuntime } from '@/lib/adapters/tauriContext';
+import { ConfirmDialog } from './ConfirmDialog';
 import { 
   Search, 
   Plus, 
@@ -54,6 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [isImporting, setIsImporting] = useState(false);
   const [storageStatus, setStorageStatus] = useState('');
   const [storageError, setStorageError] = useState('');
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
   // Calculate overall metrics
   const total = articles.length;
@@ -89,15 +92,20 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const handleReset = () => {
-    if (typeof window !== 'undefined' && (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    if (isTauriRuntime()) {
       setStorageStatus('');
       setStorageError('A restauração de exemplos não está disponível no desktop. Suas pautas locais foram preservadas.');
       return;
     }
-    if (confirm('Tem certeza que deseja restaurar as pautas originais? Suas alterações locais serão redefinidas.')) {
-      const resetArticles = resetToSeedData();
-      onArticlesUpdated(resetArticles);
-    }
+    setIsResetConfirmOpen(true);
+  };
+
+  const confirmReset = () => {
+    setIsResetConfirmOpen(false);
+    const resetArticles = resetToSeedData();
+    onArticlesUpdated(resetArticles);
+    setStorageError('');
+    setStorageStatus('Pautas de exemplo restauradas no navegador.');
   };
 
   return (
@@ -128,6 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Mobile Dark Mode Toggle */}
               <button
+                type="button"
                 onClick={() => setDarkMode(!darkMode)}
                 className="md:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                 aria-label="Alternar modo escuro"
@@ -141,6 +150,7 @@ export const Header: React.FC<HeaderProps> = ({
               
               {/* Focus Mode Button */}
               <button
+                type="button"
                 onClick={() => setIsFocusMode(!isFocusMode)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-all flex items-center gap-1.5 shadow-2xs ${
                   isFocusMode 
@@ -157,6 +167,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* AI Assistant Button */}
               <button
+                type="button"
                 onClick={onOpenAiModal}
                 className="px-3 py-1.5 min-h-6 text-xs font-semibold rounded-lg border transition-all motion-reduce:transition-none flex items-center gap-1.5 shadow-2xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 title="Assistente IA de Redação Acessível"
@@ -167,6 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Create New Article */}
               <button
+                type="button"
                 onClick={onOpenNewModal}
                 disabled={!workspaceReady}
                 className="px-4 py-1.5 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-200 dark:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-all flex items-center gap-1.5 active:scale-95"
@@ -178,6 +190,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Storage Controls (Export, Import, Reset) */}
               <div role="group" aria-label="Arquivos locais de pautas" aria-busy={isImporting} className="flex flex-wrap items-center gap-1 pl-1 border-l border-slate-200 dark:border-slate-700">
                 <button
+                  type="button"
                   onClick={() => exportArticlesJSON(articles)}
                   disabled={isImporting || !workspaceReady}
                   aria-label="Exportar pautas para arquivo JSON local"
@@ -188,6 +201,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleImportClick}
                   disabled={isImporting || !workspaceReady}
                   aria-label="Importar pautas de arquivo JSON local"
@@ -206,6 +220,7 @@ export const Header: React.FC<HeaderProps> = ({
                 />
 
                 <button
+                  type="button"
                   onClick={handleReset}
                   disabled={isImporting || !workspaceReady}
                   aria-label="Restaurar pautas de exemplo no navegador"
@@ -216,6 +231,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setDarkMode(!darkMode)}
                   aria-label="Alternar tema escuro/claro"
                   className="hidden md:flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ml-1"
@@ -240,6 +256,7 @@ export const Header: React.FC<HeaderProps> = ({
             />
             {searchTerm && (
               <button
+                type="button"
                 onClick={() => setSearchTerm('')}
                 aria-label="Limpar pesquisa de pautas"
                 className="absolute right-3 top-1/2 -translate-y-1/2 min-h-6 min-w-6 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -274,6 +291,15 @@ export const Header: React.FC<HeaderProps> = ({
           
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={isResetConfirmOpen}
+        title="Restaurar pautas de exemplo"
+        message="Tem certeza que deseja restaurar as pautas de exemplo no navegador? Suas alterações locais serão redefinidas."
+        confirmLabel="Restaurar exemplos"
+        destructive
+        onConfirm={confirmReset}
+        onCancel={() => setIsResetConfirmOpen(false)}
+      />
     </header>
   );
 };

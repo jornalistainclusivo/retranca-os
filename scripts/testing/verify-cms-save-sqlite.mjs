@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { build } from 'esbuild';
+import { build } from 'vite';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -31,37 +31,54 @@ globalThis.__retrancaCmsProbeInvoke = async command => {
 };
 
 try {
-  const result = await build({
-    stdin: {
-      contents: `
-        export { getDb } from '@/db/client';
-        export { saveRawArticle, fetchAllRawArticles } from '@/lib/api/articles';
-        export { fromArticleProps, toArticleProps } from '@/lib/adapters/articleAdapter';
-        export { createNewArticle } from '@/lib/storage';
-        export { DEFAULT_WORKFLOW_STAGES, DEFAULT_CATEGORIES } from '@/lib/initialData';
-        export { scopedArticleRelationId } from '@/lib/utils/articleRelationIds';
-        export { articles } from '@/db/schema';
-      `,
-      resolveDir: root, loader: 'ts',
+  const entryPath = path.join(probeDir, 'entry.ts');
+  await writeFile(
+    entryPath,
+    `
+      export { getDb } from '@/db/client';
+      export { saveRawArticle, fetchAllRawArticles } from '@/lib/api/articles';
+      export { fromArticleProps, toArticleProps } from '@/lib/adapters/articleAdapter';
+      export { createNewArticle } from '@/lib/storage';
+      export { DEFAULT_WORKFLOW_STAGES, DEFAULT_CATEGORIES } from '@/lib/initialData';
+      export { scopedArticleRelationId } from '@/lib/utils/articleRelationIds';
+      export { articles } from '@/db/schema';
+    `,
+    'utf8',
+  );
+  await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: { '@': root } },
+    ssr: { noExternal: true },
+    build: {
+      outDir: probeDir,
+      emptyOutDir: false,
+      ssr: entryPath,
+      rollupOptions: {
+        output: { format: 'cjs', entryFileNames: 'probe.cjs' },
+      },
     },
-    bundle: true, write: false, platform: 'node', format: 'cjs', alias: { '@': root },
     plugins: [{
       name: 'isolated-cms-transport',
-      setup(context) {
-        context.onResolve({ filter: /^@tauri-apps\/(plugin-sql|api\/core)$/ }, args => ({
-          path: args.path, namespace: 'cms-probe',
-        }));
-        context.onLoad({ filter: /.*/, namespace: 'cms-probe' }, args => ({
-          contents: args.path.endsWith('plugin-sql')
-            ? 'export default { get: () => globalThis.__retrancaCmsProbeDriver };'
-            : 'export const invoke = (...args) => globalThis.__retrancaCmsProbeInvoke(...args);',
-          loader: 'js',
-        }));
+      enforce: 'pre',
+      resolveId(id) {
+        if (id === '@tauri-apps/plugin-sql' || id === '@tauri-apps/api/core') {
+          return `\0cms-probe:${id}`;
+        }
+        return null;
+      },
+      load(id) {
+        if (id === '\0cms-probe:@tauri-apps/plugin-sql') {
+          return 'export default { get: () => globalThis.__retrancaCmsProbeDriver };';
+        }
+        if (id === '\0cms-probe:@tauri-apps/api/core') {
+          return 'export const invoke = (...args) => globalThis.__retrancaCmsProbeInvoke(...args);';
+        }
+        return null;
       },
     }],
   });
   const compiledPath = path.join(probeDir, 'probe.cjs');
-  await writeFile(compiledPath, result.outputFiles[0].text, 'utf8');
   const api = require(compiledPath);
   const db = await api.getDb();
   const create = title => ({

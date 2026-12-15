@@ -17,7 +17,10 @@ pub struct CanonicalError {
 
 impl std::fmt::Display for CanonicalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", serde_json::to_string(self).unwrap())
+        match serde_json::to_string(self) {
+            Ok(serialized) => write!(f, "{}", serialized),
+            Err(_) => write!(f, "{}", self.code),
+        }
     }
 }
 
@@ -110,7 +113,7 @@ pub async fn get_workflow_stages(
             )
             .unwrap_or(None),
             is_active: row.get::<i32, _>("is_active") != 0,
-            created_at: Some(row.get::<String, _>("created_at")),
+            created_at: row.get::<Option<String>, _>("created_at"),
         });
     }
 
@@ -148,7 +151,7 @@ pub async fn get_categories(
             origin: CategoryOrigin::from_str_opt(&row.get::<String, _>("origin"))
                 .unwrap_or(CategoryOrigin::Standard),
             is_active: row.get::<i32, _>("is_active") != 0,
-            created_at: Some(row.get::<String, _>("created_at")),
+            created_at: row.get::<Option<String>, _>("created_at"),
         });
     }
 
@@ -186,7 +189,7 @@ pub async fn get_checklist_templates(
             id: row.get::<String, _>("id").clone(),
             name: row.get::<String, _>("name").clone(),
             items,
-            created_at: Some(row.get::<String, _>("created_at")),
+            created_at: row.get::<Option<String>, _>("created_at"),
         });
     }
 
@@ -381,15 +384,19 @@ pub async fn assign_article_category(
             retryable: true,
             details: serde_json::json!({}),
         })?;
+        Ok(SuccessResponse { success: true })
     } else {
         tx.rollback().await.map_err(|_| CanonicalError {
             code: "ERR_DATABASE_FAILURE".into(),
             retryable: true,
             details: serde_json::json!({}),
         })?;
+        Err(CanonicalError {
+            code: "ERR_UNRESOLVED_CATEGORY_REFERENCE".into(),
+            retryable: false,
+            details: serde_json::json!({}),
+        })
     }
-
-    Ok(SuccessResponse { success: true })
 }
 
 #[derive(Deserialize)]
@@ -626,7 +633,7 @@ pub async fn update_workflow_stage_internal(
     })?;
 
     let stage = sqlx::query(
-        "SELECT display_name, semantic_classification FROM workflow_stages WHERE id = ?",
+        "SELECT display_name, semantic_classification FROM workflow_stages WHERE id = ? AND is_active = 1",
     )
     .bind(&request.id)
     .fetch_optional(&mut *tx)
@@ -637,22 +644,14 @@ pub async fn update_workflow_stage_internal(
         details: serde_json::json!({}),
     })?;
 
-    if stage.is_none() {
-        return Err(CanonicalError {
-            code: "ERR_INVALID_WORKFLOW".into(),
-            retryable: false,
-            details: serde_json::json!({}),
-        });
-    }
+    let stage = stage.ok_or_else(|| CanonicalError {
+        code: "ERR_INVALID_WORKFLOW".into(),
+        retryable: false,
+        details: serde_json::json!({}),
+    })?;
 
-    let current_name = stage
-        .as_ref()
-        .unwrap()
-        .get::<String, _>("display_name")
-        .clone();
-    let current_class = stage
-        .unwrap()
-        .get::<Option<String>, _>("semantic_classification");
+    let current_name = stage.get::<String, _>("display_name");
+    let current_class = stage.get::<Option<String>, _>("semantic_classification");
 
     let new_name = if let Some(n) = request.display_name {
         let trimmed = n.trim().to_string();
@@ -920,7 +919,14 @@ pub async fn remove_workflow_stage_internal(
                 retryable: true,
                 details: serde_json::json!({}),
             })?;
-        if target.is_none() || target.as_ref().unwrap().get::<i32, _>("is_active") == 0 {
+        let Some(target) = target else {
+            return Err(CanonicalError {
+                code: "ERR_UNRESOLVED_STAGE_REFERENCE".into(),
+                retryable: false,
+                details: serde_json::json!({}),
+            });
+        };
+        if target.get::<i32, _>("is_active") == 0 {
             return Err(CanonicalError {
                 code: "ERR_UNRESOLVED_STAGE_REFERENCE".into(),
                 retryable: false,
@@ -928,7 +934,7 @@ pub async fn remove_workflow_stage_internal(
             });
         }
 
-        // Reassign
+        // Set-based atomic reassignment (avoids N+1 updates)
         let now: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
             .fetch_one(&mut *tx)
             .await
@@ -938,30 +944,19 @@ pub async fn remove_workflow_stage_internal(
                 details: serde_json::json!({}),
             })?;
 
-        // Find articles in source
-        let articles = sqlx::query("SELECT id FROM articles WHERE workflow_stage_id = ?")
-            .bind(&request.id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|_| CanonicalError {
-                code: "ERR_DATABASE_FAILURE".into(),
-                retryable: true,
-                details: serde_json::json!({}),
-            })?;
-
-        for a in articles {
-            sqlx::query("UPDATE articles SET workflow_stage_id = ?, updatedAt = ? WHERE id = ?")
-                .bind(target_id)
-                .bind(&now)
-                .bind(a.get::<String, _>("id"))
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| CanonicalError {
-                    code: "ERR_DATABASE_FAILURE".into(),
-                    retryable: true,
-                    details: serde_json::json!({}),
-                })?;
-        }
+        sqlx::query(
+            "UPDATE articles SET workflow_stage_id = ?, updatedAt = ? WHERE workflow_stage_id = ?",
+        )
+        .bind(target_id)
+        .bind(&now)
+        .bind(&request.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| CanonicalError {
+            code: "ERR_DATABASE_FAILURE".into(),
+            retryable: true,
+            details: serde_json::json!({}),
+        })?;
 
         if is_pub {
             // Transfer PUBLICATION role
@@ -1313,15 +1308,13 @@ pub async fn remove_category_internal(
             })?;
 
     if has_articles > 0 || request.reassign_to_category_id.is_some() {
-        if request.reassign_to_category_id.is_none() {
+        let Some(target_id) = request.reassign_to_category_id.as_ref() else {
             return Err(CanonicalError {
                 code: "ERR_UNRESOLVED_CATEGORY_REFERENCE".into(),
                 retryable: false,
                 details: serde_json::json!({}),
             });
-        }
-
-        let target_id = request.reassign_to_category_id.as_ref().unwrap();
+        };
         if target_id == &request.id {
             return Err(CanonicalError {
                 code: "ERR_UNRESOLVED_CATEGORY_REFERENCE".into(),

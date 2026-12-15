@@ -2,6 +2,17 @@ import { Article, ChecklistItem, HistoryEntry } from '@/types/editorial';
 import { DbArticle, DbChecklistItem, DbHistoryEntry } from '@/db/schema';
 import { STANDARD_WORKFLOW_IDS, STANDARD_CATEGORY_IDS } from '@/db/migrations/phase64StandardIds';
 
+function parseArticleTags(rawTags: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(rawTags);
+    return Array.isArray(parsed)
+      ? parsed.filter((tag): tag is string => typeof tag === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Adapter Pattern: Isola os componentes React da estrutura do banco SQLite.
  */
@@ -15,7 +26,7 @@ export const toArticleProps = (
     title: dbArticle.title,
     status: dbArticle.status as Article['status'],
     categoryTag: dbArticle.categoryTag as Article['categoryTag'],
-    tags: JSON.parse(dbArticle.tags),
+    tags: parseArticleTags(dbArticle.tags),
     publishDate: dbArticle.publishDate,
     summary: dbArticle.summary || '',
     objective: dbArticle.objective || '',

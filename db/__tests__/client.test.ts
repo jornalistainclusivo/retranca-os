@@ -43,7 +43,9 @@ describe('native database initialization and save failures', () => {
   it('propagates a failed SQL write instead of claiming a successful empty result', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { getDb } = await import('@/db/client');
-    const database = await getDb();
+    const database = await getDb() as unknown as {
+      execute: (sql: string, params: unknown[], method: string) => Promise<unknown>;
+    };
     mocks.sqlite.execute.mockRejectedValueOnce(new Error('Write failed'));
     await expect(database.execute('UPDATE articles SET analysisContent = ? WHERE id = ?', ['A', 'article-a'], 'run'))
       .rejects.toThrow('Write failed');

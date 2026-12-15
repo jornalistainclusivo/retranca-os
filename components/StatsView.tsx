@@ -4,18 +4,10 @@ import React from 'react';
 import { Article, WorkflowStage } from '@/types/editorial';
 import { EditorialAchievements } from './EditorialAchievements';
 import { matchesTimeFilter } from '@/lib/utils/editorialOverview';
-import { 
-  Trophy, 
-  CheckCircle2, 
-  BarChart3, 
-  Sparkles, 
-  Clock, 
-  AlertTriangle, 
-  Award, 
-  TrendingUp, 
-  FileCheck2,
-  Zap,
-  Star
+import {
+  Trophy,
+  Sparkles,
+  Award,
 } from 'lucide-react';
 
 interface StatsViewProps {
@@ -44,11 +36,6 @@ export const StatsView: React.FC<StatsViewProps> = ({ articles, workflowStages }
   const emPesquisa = articles.filter((a) => {
     const stage = workflowStages.find(s => s.id === a.workflowStageId);
     return stage?.lifecycleRole !== 'PUBLICATION' && stage?.semanticClassification === 'RESEARCH';
-  }).length;
-
-  const emIdeia = articles.filter((a) => {
-    const stage = workflowStages.find(s => s.id === a.workflowStageId);
-    return stage?.lifecycleRole !== 'PUBLICATION' && stage?.semanticClassification === 'IDEA';
   }).length;
 
   const atrasados = articles.filter(a => matchesTimeFilter(a, 'atrasados', workflowStages)).length;

@@ -18,33 +18,26 @@ import { SidecarProvider, OllamaProvider } from '@/lib/adapters/aiProviderRouter
 import type { ProviderType, AiOrchestrationRequest } from '@/types/ai';
 
 import React, { useState, useEffect } from 'react';
-import { Article, ArticleStatus, CategoryTag, ChecklistItem, WorkflowStage, CategoryEntity, ChecklistTemplate } from '@/types/editorial';
+import { Article, ChecklistItem, WorkflowStage, CategoryEntity, ChecklistTemplate } from '@/types/editorial';
 import { fetchChecklistTemplates } from '@/lib/api/articles';
 import { evaluateAiAction } from '@/lib/utils/aiActionEvaluator';
 import { runArticleSave } from '@/lib/utils/articleSave';
-import { 
-  X, 
-  Save, 
-  Trash2, 
-  Sparkles, 
-  Plus, 
-  CheckSquare, 
-  Clock, 
-  Link, 
-  Tag, 
-  FileText, 
-  User, 
-  Target, 
-  Layers, 
+import {
+  X,
+  Save,
+  Trash2,
+  Sparkles,
+  Plus,
+  CheckSquare,
+  Target,
+  Layers,
   History,
-  CheckCircle2,
-  AlertCircle,
   AlertTriangle,
   Maximize,
   Minimize,
   Copy,
   Check,
-  ShieldAlert
+  ShieldAlert,
 } from 'lucide-react';
 
 interface ArticleModalProps {
@@ -117,9 +110,20 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
 
   const { selectedModel } = useAiRuntime();
 
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
-    fetchChecklistTemplates().then(setChecklistTemplates).catch(console.error);
-  }, []);
+    if (!isOpen) return;
+    let active = true;
+    fetchChecklistTemplates()
+      .then((templates) => {
+        if (active) setChecklistTemplates(templates);
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const aiJobIdRef = React.useRef<string | null>(null);
   const aiJobActiveRef = React.useRef(false);
@@ -145,6 +149,10 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
       sessionRef.current?.dispose();
       cleanupListeners();
       aiJobActiveRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
     };
   }, [sessionKey, cleanupListeners]);
 
@@ -165,11 +173,17 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
   }
 
   const handleCopy = () => {
-    if (aiResponse) {
-      navigator.clipboard.writeText(aiResponse);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!aiResponse || !navigator.clipboard) return;
+    navigator.clipboard
+      .writeText(aiResponse)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {
+        setAiStatus('Não foi possível copiar o resultado.');
+      });
   };
 
   if (!isOpen || !article) return null;
@@ -454,6 +468,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
             <button
               type="button"
               onClick={() => onDelete(formData.id)}
+              aria-label="Excluir pauta"
               className="p-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 transition-colors"
               title="Excluir Pauta"
             >
@@ -463,7 +478,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
               onClick={onClose}
               type="button"
               aria-label="Fechar pauta"
-              className="p-2 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 transition-colors"
+              className="p-2 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -955,6 +970,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDeleteChecklistItem(item.id)}
+                    aria-label={`Remover item ${item.label}`}
                     className="text-zinc-400 hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 transition-colors p-1"
                     title="Remover este item do checklist"
                   >

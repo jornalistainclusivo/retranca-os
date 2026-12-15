@@ -45,6 +45,8 @@ pub enum CategoryTag {
     Social,
     #[serde(rename = "Linguagem Simples")]
     LinguagemSimples,
+    #[serde(untagged)]
+    Custom(String),
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]

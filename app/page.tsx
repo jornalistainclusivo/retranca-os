@@ -22,6 +22,8 @@ import { ArticleModal } from "@/components/ArticleModal";
 import { MotivationalModal } from "@/components/MotivationalModal";
 import { AiAssistantModal } from "@/components/AiAssistantModal";
 import { ModelDownloadModal } from "@/components/ModelDownloadModal";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { isTauriRuntime } from "@/lib/adapters/tauriContext";
 import {
   canProvisionDevelopmentModel,
   DevelopmentProvisioningDisabledError,
@@ -64,6 +66,8 @@ export default function Home() {
   const [activeView, setActiveView] = useState<ActiveView>("inicio");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creationError, setCreationError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingDeleteArticleId, setPendingDeleteArticleId] = useState<string | null>(null);
   const viewHeadingRef = useRef<HTMLHeadingElement>(null);
   const didLoadRef = useRef(false);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("todas");
@@ -104,10 +108,7 @@ export default function Home() {
         didLoadRef.current = true;
 
         // Preflight Check for AI Model
-        if (
-          typeof window !== "undefined" &&
-          (window as any).__TAURI_INTERNALS__
-        ) {
+        if (isTauriRuntime()) {
           const { invoke } = await import("@tauri-apps/api/core");
           try {
             const result = await invoke<LocalAiCapabilities>("preflight_check");
@@ -174,10 +175,7 @@ export default function Home() {
   // Sync storage listener
   useEffect(() => {
     const handleStorageChange = () => {
-      if (
-        typeof window !== "undefined" &&
-        !(window as any).__TAURI_INTERNALS__
-      ) {
+      if (!isTauriRuntime()) {
         setArticles(projectArticleCategories(getStoredArticles(), categories));
       }
     };
@@ -201,17 +199,26 @@ export default function Home() {
     savedArticle?: Article,
     deletedId?: string,
   ) => {
+    const previousArticles = articles;
+    setActionError(null);
     setArticles(projectArticleCategories(newArticles, categories));
 
-    if (typeof window !== "undefined" && (window as any).__TAURI_INTERNALS__) {
-      if (savedArticle) {
-        await saveRawArticle(fromArticleProps(savedArticle));
+    try {
+      if (isTauriRuntime()) {
+        if (savedArticle) {
+          await saveRawArticle(fromArticleProps(savedArticle));
+        }
+        if (deletedId) {
+          await deleteRawArticle(deletedId);
+        }
+      } else {
+        saveArticles(newArticles);
       }
-      if (deletedId) {
-        await deleteRawArticle(deletedId);
-      }
-    } else {
-      saveArticles(newArticles);
+    } catch (error) {
+      console.error("Failed to persist article state:", error);
+      setArticles(previousArticles);
+      setActionError("Não foi possível salvar a alteração no banco local. Seus dados anteriores foram preservados.");
+      throw error;
     }
   };
 
@@ -223,26 +230,33 @@ export default function Home() {
     if (!stage) return;
 
     const isPublished = stage.lifecycleRole === "PUBLICATION";
+    setActionError(null);
 
-    if (typeof window !== "undefined" && (window as any).__TAURI_INTERNALS__) {
-      await assignArticleStage(id, newStageId);
-      const rawData = await fetchAllRawArticles();
-      const adaptedArticles = rawData.map((raw) =>
-        toArticleProps(raw.article, raw.checklists, raw.history),
-      );
-      setArticles(projectArticleCategories(adaptedArticles, categories));
-    } else {
-      browserAssignArticleStage(id, newStageId);
-      setArticles(projectArticleCategories(getStoredArticles(), categories));
-    }
+    try {
+      if (isTauriRuntime()) {
+        await assignArticleStage(id, newStageId);
+        const rawData = await fetchAllRawArticles();
+        const adaptedArticles = rawData.map((raw) =>
+          toArticleProps(raw.article, raw.checklists, raw.history),
+        );
+        setArticles(projectArticleCategories(adaptedArticles, categories));
+      } else {
+        browserAssignArticleStage(id, newStageId);
+        setArticles(projectArticleCategories(getStoredArticles(), categories));
+      }
 
-    if (previous.workflowStageId !== newStageId && isPublished) {
-      setIsMotivationalModalOpen(true);
+      if (previous.workflowStageId !== newStageId && isPublished) {
+        setIsMotivationalModalOpen(true);
+      }
+    } catch (error) {
+      console.error("Failed to update article stage:", error);
+      setActionError("Não foi possível mover a pauta para a etapa selecionada. Tente novamente.");
     }
   };
 
   // Handler for toggling checklist items on cards
-  const handleToggleChecklist = (articleId: string, checklistId: string) => {
+  const handleToggleChecklist = async (articleId: string, checklistId: string) => {
+    const previousArticles = articles;
     let changedArticle: Article | undefined;
     const updated = articles.map((art) => {
       if (art.id === articleId) {
@@ -258,14 +272,21 @@ export default function Home() {
       }
       return art;
     });
+    setActionError(null);
     setArticles(updated);
 
-    if (typeof window !== "undefined" && (window as any).__TAURI_INTERNALS__) {
-      if (changedArticle) {
-        saveRawArticle(fromArticleProps(changedArticle));
+    try {
+      if (isTauriRuntime()) {
+        if (changedArticle) {
+          await saveRawArticle(fromArticleProps(changedArticle));
+        }
+      } else {
+        saveArticles(updated);
       }
-    } else {
-      saveArticles(updated);
+    } catch (error) {
+      console.error("Failed to toggle checklist item:", error);
+      setArticles(previousArticles);
+      setActionError("Não foi possível atualizar o item do checklist. Tente novamente.");
     }
   };
 
@@ -278,7 +299,7 @@ export default function Home() {
     );
     const isPublished = stage ? stage.lifecycleRole === "PUBLICATION" : false;
 
-    if (typeof window !== "undefined" && (window as any).__TAURI_INTERNALS__) {
+    if (isTauriRuntime()) {
       // Normal metadata save (native save protects domain fields)
       
       const historyToSave = previous ? [...previous.history] : [];
@@ -361,10 +382,19 @@ export default function Home() {
 
   // Handler for deleting an article
   const handleDeleteArticle = (id: string) => {
-    if (confirm("Excluir esta pauta da Agenda JINC?")) {
-      const updated = articles.filter((a) => a.id !== id);
-      updateArticlesState(updated, undefined, id);
+    setPendingDeleteArticleId(id);
+  };
+
+  const confirmDeleteArticle = async () => {
+    if (!pendingDeleteArticleId) return;
+    const id = pendingDeleteArticleId;
+    setPendingDeleteArticleId(null);
+    const updated = articles.filter((a) => a.id !== id);
+    try {
+      await updateArticlesState(updated, undefined, id);
       setIsArticleModalOpen(false);
+    } catch {
+      // Error surfaced via actionError state and state rolled back
     }
   };
 
@@ -452,6 +482,7 @@ export default function Home() {
               <>
                 <h2 ref={viewHeadingRef} tabIndex={-1} className="text-xl font-bold mb-4 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">{viewLabels[activeView]}</h2>
                 {creationError && <p role="alert" className="mb-4 text-red-700 dark:text-red-300">{creationError}</p>}
+                {actionError && <p role="alert" className="mb-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-2 text-sm text-red-700 dark:text-red-300">{actionError}</p>}
                 {activeView === 'inicio' && <HomeView articles={articles} workflowStages={workflowStages} categories={categories} onNavigate={navigate} onCreateArticle={handleOpenNewArticleModal} onSelectArticle={openArticle} />}
                 {['kanban', 'lista', 'calendario'].includes(activeView) && <div className="flex flex-wrap items-center gap-3 mb-4 text-sm">
                   <p role="status">Exibindo {filteredArticles.length} de {articles.length} pauta(s). O total geral inclui todas as pautas salvas.</p>
@@ -580,6 +611,16 @@ export default function Home() {
           }
         }}
         onDismiss={() => setIsDownloadModalDismissed(true)}
+      />
+
+      <ConfirmDialog
+        isOpen={pendingDeleteArticleId !== null}
+        title="Excluir pauta"
+        message="Tem certeza que deseja excluir esta pauta do Retranca OS? Esta ação não pode ser desfeita."
+        confirmLabel="Excluir pauta"
+        destructive
+        onConfirm={() => { void confirmDeleteArticle(); }}
+        onCancel={() => setPendingDeleteArticleId(null)}
       />
     </div>
   );

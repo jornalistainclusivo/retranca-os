@@ -124,7 +124,7 @@ describe('Phase 6.4 - StatsView Integration', () => {
 });
 
 const getTestPublishDate = (day: number = 15) => {
-  const d = new Date('2026-08-01');
+  const d = new Date();
   const m = d.getMonth() + 1;
   const mm = m < 10 ? `0${m}` : `${m}`;
   const dd = day < 10 ? `0${day}` : `${day}`;

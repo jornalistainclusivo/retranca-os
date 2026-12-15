@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { Article, WorkflowStage } from '@/types/editorial';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, CheckCircle2 } from 'lucide-react';
+import { localDateKey } from '@/lib/utils/editorialOverview';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react';
 
 interface CalendarViewProps {
   articles: Article[];
@@ -15,7 +16,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   workflowStages,
   onSelectArticle,
 }) => {
-  const [currentDate, setCurrentDate] = useState(new Date('2026-08-01'));
+  const [currentDate, setCurrentDate] = useState(() => new Date());
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -37,7 +38,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setCurrentDate(new Date(year, month + 1, 1));
   };
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateKey();
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs p-6 space-y-6">
@@ -61,10 +62,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <ChevronLeft className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setCurrentDate(new Date('2026-08-01'))}
-            className="px-3 py-1 text-xs font-semibold rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+            type="button"
+            onClick={() => setCurrentDate(new Date())}
+            className="px-3 py-1 text-xs font-semibold rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 focus-visible:outline-2 focus-visible:outline-blue-600 transition-colors"
           >
-            Agosto 2026
+            Hoje
           </button>
           <button
             type="button"

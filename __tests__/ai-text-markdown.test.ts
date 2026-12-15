@@ -23,6 +23,8 @@ describe('Generated AI text rendering', () => {
     const html = render('**Review** [source](https://example.invalid/source) [unsafe](javascript:alert%281%29)\n\n<img src="https://example.invalid/raw.png">');
     expect(html).toContain('<strong>Review</strong>');
     expect(html).toContain('href="https://example.invalid/source"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
     expect(html).not.toContain('href="javascript:');
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<link');

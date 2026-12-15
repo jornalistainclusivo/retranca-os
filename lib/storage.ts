@@ -1,4 +1,4 @@
-import { Article, WorkflowStage, CategoryEntity } from "@/types/editorial";
+import { Article, WorkflowStage, CategoryEntity, ChecklistTemplate } from "@/types/editorial";
 import { MAX_ARTICLE_IMPORT_BYTES, parseArticleImport } from './utils/articleImport';
 import { localDateKey } from './utils/editorialOverview';
 import {
@@ -100,7 +100,7 @@ export const getStoredCategories = (): CategoryEntity[] => {
   }
 };
 
-export const getStoredChecklistTemplates = (): any[] => {
+export const getStoredChecklistTemplates = (): ChecklistTemplate[] => {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(CHECKLIST_TEMPLATES_STORAGE_KEY);
@@ -176,7 +176,7 @@ export const saveCategories = (categories: CategoryEntity[]): void => {
   }
 };
 
-export const saveChecklistTemplates = (templates: any[]): void => {
+export const saveChecklistTemplates = (templates: ChecklistTemplate[]): void => {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(CHECKLIST_TEMPLATES_STORAGE_KEY, JSON.stringify(templates));
@@ -202,16 +202,12 @@ export const browserAssignArticleStage = (
   const targetStage = stages.find((s) => s.id === workflowStageId);
   if (!targetStage || !targetStage.isActive) return;
 
-  const currentStage = stages.find((s) => s.id === article.workflowStageId);
-  const wasPublication = currentStage?.lifecycleRole === "PUBLICATION";
   const isPublication = targetStage.lifecycleRole === "PUBLICATION";
 
   article.workflowStageId = workflowStageId;
   article.updatedAt = new Date().toISOString();
 
-  if (isPublication && !wasPublication) {
-    article.completedAt = article.updatedAt;
-  } else if (isPublication && wasPublication) {
+  if (isPublication) {
     article.completedAt = article.updatedAt;
   }
 
@@ -253,18 +249,20 @@ export const resetToSeedData = (): Article[] => {
 };
 
 export const exportArticlesJSON = (articles: Article[]): void => {
-  const dataStr =
-    "data:text/json;charset=utf-8," +
-    encodeURIComponent(JSON.stringify(articles, null, 2));
+  const blob = new Blob([JSON.stringify(articles, null, 2)], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
   const downloadAnchor = document.createElement("a");
-  downloadAnchor.setAttribute("href", dataStr);
+  downloadAnchor.setAttribute("href", url);
   downloadAnchor.setAttribute(
     "download",
-    `agenda-jinc-editorial-os-${new Date().toISOString().slice(0, 10)}.json`,
+    `retranca-editorial-os-${localDateKey()}.json`,
   );
   document.body.appendChild(downloadAnchor);
   downloadAnchor.click();
   downloadAnchor.remove();
+  URL.revokeObjectURL(url);
 };
 
 export const readArticleImportFile = (file: File): Promise<Article[]> => {

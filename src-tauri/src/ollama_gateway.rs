@@ -116,6 +116,8 @@ pub struct OllamaTagsResponse {
     pub models: Vec<OllamaTag>,
 }
 
+const MAX_NDJSON_LINE_BYTES: usize = 1024 * 1024;
+
 pub struct NdJsonStreamParser {
     buffer: Vec<u8>,
 }
@@ -129,6 +131,10 @@ impl NdJsonStreamParser {
         let mut results = Vec::new();
         self.buffer.extend_from_slice(chunk);
         while let Some(pos) = self.buffer.iter().position(|byte| *byte == b'\n') {
+            if pos > MAX_NDJSON_LINE_BYTES {
+                self.buffer.clear();
+                return Err("Ollama stream line exceeded maximum allowed size".to_string());
+            }
             let line: Vec<u8> = self.buffer.drain(..=pos).collect();
             if line.iter().all(u8::is_ascii_whitespace) {
                 continue;
@@ -142,6 +148,10 @@ impl NdJsonStreamParser {
                 serde_json::from_value(value)
                     .map_err(|e| format!("Invalid Ollama stream response: {}", e))?,
             );
+        }
+        if self.buffer.len() > MAX_NDJSON_LINE_BYTES {
+            self.buffer.clear();
+            return Err("Ollama stream line exceeded maximum allowed size".to_string());
         }
         Ok(results)
     }
@@ -418,7 +428,7 @@ mod tests {
                     .with_body(body).create_async().await;
                 let (_cancel, receiver) = oneshot::channel();
                 let mut tokens = Vec::new();
-                let outcome = run_cancellable_request(&Client::new(), &server.url(), "installed-test-model", "public test", receiver, |token| tokens.push(token)).await;
+                let outcome = run_cancellable_request(&local_client(Duration::from_secs(2)).unwrap(), &server.url(), "installed-test-model", "public test", receiver, |token| tokens.push(token)).await;
                 match expected {
                     InferenceOutcome::Completed => { assert_eq!(outcome, expected); assert_eq!(tokens, ["reunião"]); }
                     InferenceOutcome::Error(message) => assert!(matches!(outcome, InferenceOutcome::Error(error) if error.contains(&message))),
@@ -437,7 +447,7 @@ mod tests {
             let (sender, receiver) = oneshot::channel();
             sender.send(()).unwrap();
             let result = run_cancellable_request(
-                &Client::new(),
+                &local_client(Duration::from_secs(2)).unwrap(),
                 "http://127.0.0.1:0",
                 "installed-test-model",
                 "test",
@@ -671,7 +681,7 @@ mod tests {
             let worker = tokio::spawn(async move {
                 let mut ready = Some(ready);
                 let outcome = run_cancellable_request(
-                    &Client::new(),
+                    &local_client(Duration::from_secs(5)).unwrap(),
                     &base,
                     "installed-test-model",
                     "public test",
@@ -706,7 +716,7 @@ mod tests {
     #[test]
     fn test_validate_model_fails_closed_on_network_error() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
-            let client = Client::new();
+            let client = local_client(Duration::from_secs(2)).unwrap();
             let res = validate_model(&client, "http://127.0.0.1:0", "gemma4").await;
             assert!(res.is_err(), "Must fail closed on network error");
         });
@@ -723,7 +733,7 @@ mod tests {
                 .create_async()
                 .await;
 
-            let client = Client::new();
+            let client = local_client(Duration::from_secs(2)).unwrap();
             let res = validate_model(&client, &server.url(), "gemma4").await;
             assert!(res.is_err(), "Must fail closed on invalid json");
             mock.assert_async().await;
@@ -740,7 +750,7 @@ mod tests {
                 .create_async()
                 .await;
 
-            let client = Client::new();
+            let client = local_client(Duration::from_secs(2)).unwrap();
             let res = validate_model(&client, &server.url(), "gemma4").await;
             assert!(res.is_err(), "Must fail closed on 500 status");
             mock.assert_async().await;
@@ -760,5 +770,12 @@ mod tests {
         assert_eq!(res2.len(), 2, "Should parse two items after chunk boundary");
         assert_eq!(res2[0].response, "hel");
         assert_eq!(res2[1].response, "lo");
+    }
+
+    #[test]
+    fn test_ndjson_parser_rejects_unbounded_line_growth() {
+        let mut parser = NdJsonStreamParser::new();
+        let oversized = vec![b'a'; MAX_NDJSON_LINE_BYTES + 1];
+        assert!(parser.push_chunk(&oversized).is_err());
     }
 }

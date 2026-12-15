@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Global Job Registry: maps a user-supplied job_id to a live OS process handle.
 pub struct JobRegistry(pub Mutex<HashMap<String, Child>>);
@@ -78,6 +78,7 @@ pub async fn start_inference_internal(
         use std::io::{BufRead, BufReader};
 
         let reader = BufReader::new(stdout);
+        let mut read_error = false;
         for line_result in reader.lines() {
             match line_result {
                 Ok(line) => {
@@ -90,6 +91,7 @@ pub async fn start_inference_internal(
                     );
                 }
                 Err(e) => {
+                    read_error = true;
                     let _ = app_clone.emit(
                         "ai-stream-error",
                         ErrorEvent {
@@ -101,13 +103,27 @@ pub async fn start_inference_internal(
                 }
             }
         }
-        // EOF reached — child finished naturally
-        let _ = app_clone.emit(
-            "ai-stream-done",
-            DoneEvent {
-                job_id: job_id_clone,
-            },
-        );
+        // Reap finished child process and clean up registry; if cancel_inference already
+        // removed it, avoid emitting a duplicate terminal event.
+        let finished_naturally = app_clone
+            .state::<JobRegistry>()
+            .0
+            .lock()
+            .ok()
+            .and_then(|mut map| map.remove(&job_id_clone))
+            .map(|mut child| {
+                let _ = child.wait();
+                true
+            })
+            .unwrap_or(false);
+        if finished_naturally && !read_error {
+            let _ = app_clone.emit(
+                "ai-stream-done",
+                DoneEvent {
+                    job_id: job_id_clone,
+                },
+            );
+        }
     });
 
     Ok(())

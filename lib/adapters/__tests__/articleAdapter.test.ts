@@ -93,4 +93,10 @@ describe('Article Adapter', () => {
     expect(toArticleProps(raw.article, [], []).analysisContent).toBe('');
     expect(first.analysisContent).toBe('Only article 123.\nSecond line.');
   });
+
+  it('recovers gracefully when persisted tags JSON is malformed or non-array', () => {
+    expect(toArticleProps({ ...dbArticle, tags: '{broken-json' }, [], []).tags).toEqual([]);
+    expect(toArticleProps({ ...dbArticle, tags: 'null' }, [], []).tags).toEqual([]);
+    expect(toArticleProps({ ...dbArticle, tags: '["SEO", 42, "WCAG"]' }, [], []).tags).toEqual(['SEO', 'WCAG']);
+  });
 });

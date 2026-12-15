@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// Retorna a chave pública Ed25519 (Trust Anchor) para validação do manifesto.
 /// Em release, exige a presença da variável de ambiente PROD_PUBLIC_KEY_HEX.
@@ -92,6 +92,23 @@ impl From<serde_json::Error> for SecurityError {
     }
 }
 
+/// Valida que o nome de arquivo do manifesto é um único componente seguro sem travessia de diretório.
+pub fn validate_safe_filename(filename: &str) -> Result<&str, SecurityError> {
+    if filename.is_empty()
+        || filename.len() > 255
+        || filename.contains('\0')
+        || filename.contains('/')
+        || filename.contains('\\')
+    {
+        return Err(SecurityError::InvalidFormat);
+    }
+    let mut components = Path::new(filename).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(filename),
+        _ => Err(SecurityError::InvalidFormat),
+    }
+}
+
 /// Verifica a assinatura de um manifesto JSON em string.
 /// Espera-se que o manifesto em string contenha todos os campos, incluindo a "signature".
 /// A assinatura é gerada sobre o objeto JSON *sem* o campo "signature".
@@ -126,6 +143,9 @@ pub fn verify_manifest_signature(
     public_key
         .verify(payload.as_bytes(), &signature)
         .map_err(|_| SecurityError::InvalidSignature)?;
+
+    // 6. Garantir que filename não permite travessia de caminho (CWE-22)
+    validate_safe_filename(&signed_manifest.manifest.filename)?;
 
     Ok(signed_manifest.manifest)
 }
@@ -214,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_invalid_manifest_signature() {
-        let (pub_hex, signing_key) = generate_test_keys();
+        let (pub_hex, _signing_key) = generate_test_keys();
         let (_pub2_hex, signing_key2) = generate_test_keys();
 
         let manifest = Manifest {
@@ -302,6 +322,31 @@ mod tests {
                 verify_file_hash(temp_file.path(), &wrong_hash),
                 Err(SecurityError::HashMismatch { .. })
             ));
+        }
+    }
+
+    #[test]
+    fn test_validate_safe_filename_rejects_traversal() {
+        assert!(validate_safe_filename("model.gguf").is_ok());
+        for unsafe_name in [
+            "",
+            ".",
+            "..",
+            "../evil.gguf",
+            "..\\evil.gguf",
+            "nested/model.gguf",
+            "/etc/passwd",
+            "C:\\Windows\\system.ini",
+            "bad\0name.gguf",
+        ] {
+            assert!(
+                matches!(
+                    validate_safe_filename(unsafe_name),
+                    Err(SecurityError::InvalidFormat)
+                ),
+                "Expected unsafe filename '{}' to be rejected",
+                unsafe_name
+            );
         }
     }
 }

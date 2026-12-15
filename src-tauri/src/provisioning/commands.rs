@@ -170,21 +170,40 @@ async fn execute_download_pipeline(
     app_data_dir: PathBuf,
     cancel_rx: mpsc::Receiver<()>,
 ) -> Result<(), String> {
-    let client = reqwest::Client::new();
+    const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
 
-    // 1. Fetch Manifest
-    let manifest_resp = client
+    // 1. Fetch Manifest (bounded, no redirects)
+    let mut manifest_resp = client
         .get(&manifest_url)
         .send()
         .await
-        .map_err(|e| format!("Failed to fetch manifest: {}", e))?;
-    let manifest_resp = manifest_resp
+        .map_err(|e| format!("Failed to fetch manifest: {}", e))?
         .error_for_status()
         .map_err(|e| format!("HTTP error fetching manifest: {}", e))?;
-    let manifest_text = manifest_resp
-        .text()
+    if manifest_resp
+        .content_length()
+        .is_some_and(|len| len > MAX_MANIFEST_BYTES as u64)
+    {
+        return Err("Manifest exceeds maximum allowed size".to_string());
+    }
+    let mut manifest_bytes = Vec::new();
+    while let Some(chunk) = manifest_resp
+        .chunk()
         .await
-        .map_err(|e| format!("Failed to read manifest text: {}", e))?;
+        .map_err(|e| format!("Failed to read manifest: {}", e))?
+    {
+        if chunk.len() > MAX_MANIFEST_BYTES.saturating_sub(manifest_bytes.len()) {
+            return Err("Manifest exceeds maximum allowed size".to_string());
+        }
+        manifest_bytes.extend_from_slice(&chunk);
+    }
+    let manifest_text = String::from_utf8(manifest_bytes)
+        .map_err(|e| format!("Manifest is not valid UTF-8: {}", e))?;
 
     // 2. Verify Signature
     let trust_anchor = get_trust_anchor();

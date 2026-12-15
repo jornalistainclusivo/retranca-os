@@ -19,6 +19,7 @@ pub enum DownloadError {
     Io(std::io::Error),
     DiskFull,
     PermissionDenied,
+    SizeExceeded,
     Cancelled,
 }
 
@@ -29,6 +30,7 @@ impl std::fmt::Display for DownloadError {
             DownloadError::Io(e) => write!(f, "IO error: {}", e),
             DownloadError::DiskFull => write!(f, "Insufficient disk space"),
             DownloadError::PermissionDenied => write!(f, "Permission denied writing to disk"),
+            DownloadError::SizeExceeded => write!(f, "Downloaded payload exceeded manifest size"),
             DownloadError::Cancelled => write!(f, "Download cancelled by user"),
         }
     }
@@ -59,7 +61,10 @@ pub async fn download_model_file(
     expected_size: u64,
     mut cancel_rx: tokio::sync::mpsc::Receiver<()>,
 ) -> Result<(), DownloadError> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()?;
 
     // 1. Detectar tamanho existente do arquivo .tmp
     let mut downloaded_bytes = 0u64;
@@ -90,7 +95,7 @@ pub async fn download_model_file(
         req = req.header(RANGE, format!("bytes={}-", downloaded_bytes));
     }
 
-    let mut response = req.send().await?;
+    let response = req.send().await?;
     response.error_for_status_ref()?; // Retorna erro em caso de 4xx/5xx
 
     // 3. Validar Content-Range
@@ -144,8 +149,12 @@ pub async fn download_model_file(
         }
 
         let chunk = chunk_result?;
+        let next_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+        if next_bytes > expected_size {
+            return Err(DownloadError::SizeExceeded);
+        }
         file.write_all(&chunk)?;
-        downloaded_bytes += chunk.len() as u64;
+        downloaded_bytes = next_bytes;
 
         // Throttle progress events (e.g. 50ms) to avoid saturating IPC
         if last_progress_emit.elapsed().as_millis() > 50 {

@@ -4,6 +4,19 @@ import { eq, inArray } from 'drizzle-orm';
 import { invoke } from '@tauri-apps/api/core';
 import { WorkflowStage, CategoryEntity, WorkflowLifecycleRole, SemanticClassification, CategoryOrigin, ChecklistTemplate } from '@/types/editorial';
 import { resolveArticleRelationIds, scopedArticleRelationId } from '@/lib/utils/articleRelationIds';
+import { isTauriRuntime } from '@/lib/adapters/tauriContext';
+import {
+  getStoredWorkflowStages,
+  saveWorkflowStages,
+  getStoredCategories,
+  saveCategories,
+  getStoredChecklistTemplates,
+  saveChecklistTemplates,
+  getStoredArticles,
+  saveArticles,
+  browserAssignArticleStage,
+  browserAssignArticleCategory,
+} from '@/lib/storage';
 
 export interface RawChecklistTemplateItem {
   label: string;
@@ -55,18 +68,43 @@ export interface RawArticleData {
 export const fetchAllRawArticles = async (): Promise<RawArticleData[]> => {
   const db = await getDb();
 
-  const allArticles = await db.select().from(articles);
-  const allChecklists = await db.select().from(checklistItems);
-  const allHistory = await db.select().from(historyEntries);
+  const allArticles: DbArticle[] = await db.select().from(articles);
+  const allChecklists: DbChecklistItem[] = await db.select().from(checklistItems);
+  const allHistory: DbHistoryEntry[] = await db.select().from(historyEntries);
 
-  return allArticles.map((art: any) => ({
+  const checklistsByArticle = new Map<string, DbChecklistItem[]>();
+  for (const item of allChecklists) {
+    const list = checklistsByArticle.get(item.articleId);
+    if (list) list.push(item);
+    else checklistsByArticle.set(item.articleId, [item]);
+  }
+
+  const historyByArticle = new Map<string, DbHistoryEntry[]>();
+  for (const entry of allHistory) {
+    const list = historyByArticle.get(entry.articleId);
+    if (list) list.push(entry);
+    else historyByArticle.set(entry.articleId, [entry]);
+  }
+
+  return allArticles.map((art) => ({
     article: art,
-    checklists: allChecklists.filter((c: any) => c.articleId === art.id),
-    history: allHistory.filter((h: any) => h.articleId === art.id),
+    checklists: checklistsByArticle.get(art.id) ?? [],
+    history: historyByArticle.get(art.id) ?? [],
   }));
 };
 
 export const saveRawArticle = async (raw: RawArticleData): Promise<void> => {
+  if (isTauriRuntime()) {
+    await invoke('save_article_atomic', {
+      request: {
+        article: raw.article,
+        checklists: raw.checklists,
+        history: raw.history,
+      },
+    });
+    return;
+  }
+
   const db = await getDb();
   const existing = await db.select().from(articles).where(eq(articles.id, raw.article.id));
 
@@ -117,26 +155,20 @@ export const saveRawArticle = async (raw: RawArticleData): Promise<void> => {
 };
 
 export const deleteRawArticle = async (id: string): Promise<void> => {
+  if (isTauriRuntime()) {
+    await invoke('delete_article_atomic', {
+      request: { id },
+    });
+    return;
+  }
+
   const db = await getDb();
   await db.delete(articles).where(eq(articles.id, id));
   await db.delete(checklistItems).where(eq(checklistItems.articleId, id));
   await db.delete(historyEntries).where(eq(historyEntries.articleId, id));
 };
 
-import {
-  getStoredWorkflowStages,
-  saveWorkflowStages,
-  getStoredCategories,
-  saveCategories,
-  getStoredChecklistTemplates,
-  saveChecklistTemplates,
-  getStoredArticles,
-  saveArticles,
-  browserAssignArticleStage,
-  browserAssignArticleCategory
-} from '@/lib/storage';
-
-const isTauri = () => typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__;
+const isTauri = isTauriRuntime;
 
 export const fetchWorkflowStages = async (): Promise<WorkflowStage[]> => {
   if (!isTauri()) return getStoredWorkflowStages();
@@ -548,7 +580,7 @@ export const applyChecklistTemplate = async (articleId: string, templateId: stri
     const article = articles.find(a => a.id === articleId);
     if (!article) return;
 
-    template.items.forEach((item: any) => {
+    template.items.forEach((item) => {
       article.checklists.push({
         id: crypto.randomUUID(),
         label: item.label,
